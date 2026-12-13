@@ -10,6 +10,7 @@
       "preload.js",
       "index.html",
       "lib/swu.js",
+      "lib/udisk-host.js",
       "assets/icon.png",
       "package.json"
     ],
@@ -41,7 +42,7 @@
       "icon": "assets/icon.png"
     }
   },
-  "description": "Install Rinkhals .swu app packages on Anycubic Kobra printers from a USB drive",
+  "description": "Install Rinkhals .swu app packages on Anycubic Kobra printers from a USB drive, and share a slice of this computer disk with the printer (UDisk Host)",
   "devDependencies": {
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8"
@@ -55,5 +56,5 @@
     "start": "electron .",
     "test": "node ../test/test.js"
   },
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

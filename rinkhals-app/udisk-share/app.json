@@ -1,1 +1,59 @@
-{"$version":"1","depends":[],"description":"Share a folder on the printer as a small network disk on port 7138: web page with upload/download/delete and WebDAV (/dav/) to mount it as a drive. Turn it off, set a storage quota or read-only mode in the app settings","name":"UDisk Share","properties":{"quota_mb":{"default":512,"display":"Storage quota (MB)","type":"number"},"read_only":{"default":"off","display":"Read-only (block uploads and deletes)","options":["off","on"],"type":"enum"},"share_enabled":{"default":"on","display":"Share enabled (off stops sharing)","options":["on","off"],"type":"enum"},"status":{"display":"UDisk Share status","type":"report"}},"requirements":{"cpu":0,"memory":0},"version":"1.0.0"}
+{
+ "$version": "1",
+ "depends": [],
+ "description": "Printer u-disk on port 7138: a folder on the printer, or a slice of your computer disk shared by SWU Installer (UDisk Host, port 7139) and proxied through the printer. Web page with upload/download/delete and WebDAV (/dav/). Turn it off, set quota, read-only or the disk source in the app settings",
+ "name": "UDisk Share",
+ "properties": {
+  "computer_host": {
+   "default": "",
+   "display": "Computer address (from SWU Installer, e.g. 192.168.1.10)",
+   "type": "text"
+  },
+  "computer_token": {
+   "default": "",
+   "display": "Computer token (from SWU Installer)",
+   "type": "text"
+  },
+  "quota_mb": {
+   "default": 512,
+   "display": "Storage quota (MB, caps both sources)",
+   "type": "number"
+  },
+  "read_only": {
+   "default": "off",
+   "display": "Read-only (block uploads and deletes)",
+   "options": [
+    "off",
+    "on"
+   ],
+   "type": "enum"
+  },
+  "share_enabled": {
+   "default": "on",
+   "display": "Share enabled (off stops sharing)",
+   "options": [
+    "on",
+    "off"
+   ],
+   "type": "enum"
+  },
+  "source": {
+   "default": "printer",
+   "display": "Disk source (printer folder or computer disk)",
+   "options": [
+    "printer",
+    "computer"
+   ],
+   "type": "enum"
+  },
+  "status": {
+   "display": "UDisk Share status",
+   "type": "report"
+  }
+ },
+ "requirements": {
+  "cpu": 0,
+  "memory": 0
+ },
+ "version": "1.1.0"
+}

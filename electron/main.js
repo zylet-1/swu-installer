@@ -4,8 +4,83 @@ const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
 const swu = require('./lib/swu');
+const udiskHost = require('./lib/udisk-host');
 
 let win = null;
+
+// ---- UDisk Host: share a slice of this computer disk with the printer ----
+let hostServer = null;
+let hostSettings = null;
+
+function hostSettingsFile() {
+  return path.join(app.getPath('userData'), 'udisk-host.json');
+}
+
+function loadHostSettings() {
+  if (hostSettings) return hostSettings;
+  hostSettings = {
+    folder: path.join(app.getPath('home'), 'UDisk'),
+    quotaMb: 512,
+    token: udiskHost.generateToken(),
+    enabled: false,
+    port: udiskHost.DEFAULT_PORT,
+  };
+  try {
+    const saved = JSON.parse(fs.readFileSync(hostSettingsFile(), 'utf8'));
+    hostSettings = { ...hostSettings, ...saved };
+  } catch { /* first run */ }
+  return hostSettings;
+}
+
+function saveHostSettings() {
+  fs.mkdirSync(path.dirname(hostSettingsFile()), { recursive: true });
+  fs.writeFileSync(hostSettingsFile(), JSON.stringify(hostSettings, null, 2));
+}
+
+async function hostStatus() {
+  const settings = loadHostSettings();
+  const status = {
+    folder: settings.folder,
+    quotaMb: settings.quotaMb,
+    token: settings.token,
+    port: settings.port,
+    running: Boolean(hostServer),
+    addresses: udiskHost.localAddresses().map((a) => ({ ...a, url: `${a.address}:${settings.port}` })),
+    usedBytes: 0,
+    quotaBytes: settings.quotaMb * 1024 * 1024,
+  };
+  try { status.usedBytes = udiskHost.usedBytes(settings.folder); } catch { /* folder may not exist yet */ }
+  return status;
+}
+
+async function startHost() {
+  const settings = loadHostSettings();
+  if (hostServer) return hostStatus();
+  fs.mkdirSync(settings.folder, { recursive: true });
+  hostServer = udiskHost.createHostServer({
+    folder: settings.folder, quotaMb: settings.quotaMb, token: settings.token,
+  });
+  try {
+    await hostServer.listen(settings.port);
+  } catch (err) {
+    hostServer = null;
+    throw new Error(`Could not start UDisk Host on port ${settings.port}: ${err.message}`);
+  }
+  settings.enabled = true;
+  saveHostSettings();
+  return hostStatus();
+}
+
+async function stopHost() {
+  if (hostServer) {
+    await hostServer.close();
+    hostServer = null;
+  }
+  loadHostSettings().enabled = false;
+  saveHostSettings();
+  return hostStatus();
+}
+
 
 function createWindow() {
   win = new BrowserWindow({
@@ -138,6 +213,38 @@ function registerIpc() {
     return false;
   });
 
+  ipcMain.handle('udisk:status', async () => hostStatus());
+
+  ipcMain.handle('udisk:pick-folder', async () => {
+    const result = await dialog.showOpenDialog(win, {
+      title: 'Choose the folder to share with the printer',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (result.canceled || !result.filePaths.length) return hostStatus();
+    loadHostSettings().folder = result.filePaths[0];
+    saveHostSettings();
+    if (hostServer) { await stopHost(); await startHost(); }
+    return hostStatus();
+  });
+
+  ipcMain.handle('udisk:set-quota', async (_event, quotaMb) => {
+    const value = Math.max(1, Math.round(Number(quotaMb) || 512));
+    loadHostSettings().quotaMb = value;
+    saveHostSettings();
+    if (hostServer) { await stopHost(); await startHost(); }
+    return hostStatus();
+  });
+
+  ipcMain.handle('udisk:set-enabled', async (_event, enabled) =>
+    (enabled ? startHost() : stopHost()));
+
+  ipcMain.handle('udisk:new-token', async () => {
+    loadHostSettings().token = udiskHost.generateToken();
+    saveHostSettings();
+    if (hostServer) { await stopHost(); await startHost(); }
+    return hostStatus();
+  });
+
   ipcMain.handle('swu:meta', async () => ({
     models: swu.MODELS,
     repos: swu.GITHUB_REPOS.map(({ repo, label }) => ({ repo, label })),
@@ -146,8 +253,11 @@ function registerIpc() {
   }));
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   registerIpc();
+  if (loadHostSettings().enabled) {
+    try { await startHost(); } catch { /* shown in the UI status */ }
+  }
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -155,5 +265,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  // Keep sharing while the app runs in the background on macOS; elsewhere
+  // closing the window stops UDisk Host too (the printer then shows it offline).
   if (process.platform !== 'darwin') app.quit();
 });

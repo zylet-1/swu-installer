@@ -1,4 +1,4 @@
-if [ "$1" = "version" ]; then echo 1.0.0; exit 0; fi
+if [ "$1" = "version" ]; then echo 1.1.0; exit 0; fi
 
 source /useremain/rinkhals/.current/tools.sh
 

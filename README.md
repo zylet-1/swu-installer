@@ -13,10 +13,10 @@ Works with every printer model Rinkhals packages are built for:
 
 ## Downloads
 
-- **Windows:** `SWU-Installer-1.0.0-x64.exe` (portable, no installation;
+- **Windows:** `SWU-Installer-1.1.0-x64.exe` (portable, no installation;
   SmartScreen may warn because the app is not code-signed — choose
   *More info → Run anyway*)
-- **Linux:** `SWU-Installer-1.0.0-x86_64.AppImage`
+- **Linux:** `SWU-Installer-1.1.0-x86_64.AppImage`
   (`chmod +x` it, then run it)
 
 ## How to use
@@ -39,6 +39,35 @@ Works with every printer model Rinkhals packages are built for:
 5. Safely eject the drive, insert it into the powered-on printer, wait for
    the beep, then enable the app in **Manage apps** on the printer screen.
 
+## UDisk Host + UDisk Share — a slice of your computer disk on the printer
+
+Since 1.1.0, SWU Installer can also **give the printer a slice of your
+computer disk**: pick a folder on the computer, set how much space the
+printer may use (quota), and turn sharing on. The printer app **UDisk
+Share** then shows that computer folder as the printer u-disk — the web
+page and WebDAV on the printer proxy the files from the computer.
+
+1. In SWU Installer, scroll to **UDisk Host**: choose the folder, set the
+   space limit (MB), and turn on *Share this folder with the printer*.
+   The app shows the computer address (home network and Tailscale) and a
+   token. Keep SWU Installer running while the printer uses the disk.
+2. On the printer screen open **Manage apps → UDisk Share** (settings
+   icon) and set **Disk source** = `computer`, **Computer address** and
+   **Computer token** exactly as shown in SWU Installer, and
+   **Storage quota (MB)** to at least the limit set on the computer
+   (the smaller of the two quotas wins).
+3. Open `http://PRINTER-IP:7138/` — you see the computer folder. Uploads
+   land in that folder on the computer and are refused once the quota is
+   full. If the computer is off or sharing is turned off, the printer
+   shows a clear "computer offline" message instead of files.
+4. Set **Disk source** back to `printer` to use a folder on the printer
+   itself again, as in 1.0.0.
+
+Security: UDisk Host (port 7139 on the computer) requires the token for
+every request and enforces the quota; the printer caps it further with
+its own quota setting. Only use it on a trusted network (home Wi-Fi or
+Tailscale) and never forward port 7139 or 7138 from the internet.
+
 ## UDisk Share (printer add-on)
 
 This repository also contains **UDisk Share**, a Rinkhals app that shares a
@@ -52,14 +81,20 @@ storage you can reach from your computer or phone.
 - Settings in **Manage apps → UDisk Share** on the printer screen:
   - **Share enabled** on/off — turn sharing off without uninstalling;
     when off, the web page and WebDAV refuse all file access.
-  - **Storage quota (MB)** — uploads that would exceed the quota are refused.
+  - **Disk source** — `printer` (folder on the printer) or `computer`
+    (folder on your computer via UDisk Host, see above), plus
+    **Computer address** and **Computer token** for the computer source.
+  - **Storage quota (MB)** — uploads that would exceed the quota are
+    refused; with the computer source it caps the computer quota further.
   - **Read-only** on/off — block uploads, deletes and WebDAV writes.
 - Install it like any other package: download `app-udisk-share-<model>.swu`
   from the Releases page (or pick *UDisk Share* inside SWU Installer),
   copy it to a USB drive with SWU Installer, insert the drive into the
   printer and enable the app in Manage apps.
-- There is no password: only use UDisk Share on a trusted network
-  (home Wi-Fi or Tailscale), never expose port 7138 to the internet.
+- With the printer source there is no password: only use UDisk Share on
+  a trusted network (home Wi-Fi or Tailscale), never expose port 7138
+  to the internet. The computer source is protected by the UDisk Host
+  token.
 
 ## Building from source
 
@@ -67,6 +102,8 @@ storage you can reach from your computer or phone.
 cd electron
 npm install
 npm test            # logic tests, no USB drive needed
+node ../test/test-udisk-host.js   # UDisk Host (computer) tests
+python3 ../test/test_udisk_proxy.py  # computer host + printer proxy tests
 npm run dist        # Linux AppImage
 npm run dist:win    # Windows portable EXE
 ```

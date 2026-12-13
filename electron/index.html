@@ -45,7 +45,7 @@
     font-weight: 700; border: none; font-size: 17px; padding: 14px 28px; width: 100%;
     border-radius: 14px;
   }
-  select, input[type="password"] {
+  select, input[type="password"], input[type="number"], input[type="text"] {
     background: var(--card2); color: var(--text); border: 1px solid var(--border);
     border-radius: 10px; padding: 9px 12px; font-size: 14px; width: 100%;
   }
@@ -85,6 +85,13 @@
   code { background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 6px; }
   #log { font-size: 13px; color: var(--muted); white-space: pre-wrap; margin-top: 10px; line-height: 1.6; }
   .spinner { display: none; color: var(--accent2); font-size: 14px; margin-top: 8px; }
+  .bar { height: 12px; background: var(--card2); border-radius: 8px; overflow: hidden; margin: 8px 0 6px; }
+  .bar div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .switch { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
+  .switch input { width: 20px; height: 20px; accent-color: var(--accent2); }
+  .codebox { background: rgba(0,224,184,.08); border: 1px solid var(--accent2);
+             border-radius: 12px; padding: 12px; margin-top: 10px; line-height: 1.7; font-size: 15px; }
+  .codebox code { font-size: 16px; }
 </style>
 </head>
 <body>
@@ -148,6 +155,49 @@
     <div class="spinner" id="installSpin">Copying and verifying…</div>
     <div id="result"></div>
     <div id="log"></div>
+  </div>
+
+  <div class="card">
+    <h2>💾 UDisk Host — give the printer a slice of this computer disk</h2>
+    <p class="muted" style="margin:0 0 12px; line-height:1.6">
+      Pick a folder on this computer and how much space the printer may use.
+      The printer app <b>UDisk Share</b> then shows that folder as the printer
+      u-disk (web page + WebDAV on the printer, port 7138).
+    </p>
+    <div class="row">
+      <button id="udiskPickFolder">Choose folder…</button>
+      <span class="info" id="udiskFolder" style="margin:0"></span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="muted" for="udiskQuota" style="flex:0 0 auto">Space for the printer (MB)</label>
+      <input type="number" id="udiskQuota" min="1" step="1" value="512">
+      <button id="udiskQuotaBtn">Set limit</button>
+    </div>
+    <div class="bar"><div id="udiskBar" style="width:0%"></div></div>
+    <div class="muted" id="udiskUsage"></div>
+    <label class="switch" style="margin-top:12px">
+      <input type="checkbox" id="udiskEnabled">
+      <span><b>Share this folder with the printer</b> <span class="muted" id="udiskState"></span></span>
+    </label>
+    <div id="udiskCode"></div>
+    <div class="row" style="margin-top:10px">
+      <button id="udiskNewToken">Generate new token</button>
+      <button id="udiskRefresh">Refresh status</button>
+    </div>
+    <details>
+      <summary>How to connect the printer</summary>
+      <p>1. Turn sharing on above. Keep SWU Installer running on this computer.</p>
+      <p>2. On the printer screen open <b>Manage apps → UDisk Share</b> (settings icon) and set:</p>
+      <p>· <b>Disk source</b> = <code>computer</code><br>
+         · <b>Computer address</b> = the address shown above<br>
+         · <b>Computer token</b> = the token shown above<br>
+         · <b>Storage quota (MB)</b> = at least the limit set here</p>
+      <p>3. Open <code>http://PRINTER-IP:7138/</code> — you should see this computer folder.
+      WebDAV for mounting as a drive: <code>http://PRINTER-IP:7138/dav/</code>.</p>
+      <p>Only share on a trusted network (home Wi-Fi or Tailscale). The token
+      protects the folder, but never forward port 7139 from the internet.</p>
+    </details>
+    <div id="udiskError"></div>
   </div>
 
 <script>
@@ -338,6 +388,54 @@
     }
   });
 
+
+  // ---- UDisk Host ----
+  function renderUdisk(status) {
+    $('udiskFolder').textContent = status.folder;
+    $('udiskQuota').value = status.quotaMb;
+    $('udiskEnabled').checked = status.running;
+    $('udiskState').textContent = status.running
+      ? '(sharing now on port ' + status.port + ')'
+      : '(off — the printer will show the computer disk as offline)';
+    const percent = status.quotaBytes ? Math.min(100, Math.round(status.usedBytes * 100 / status.quotaBytes)) : 0;
+    $('udiskBar').style.width = percent + '%';
+    $('udiskUsage').textContent = formatBytes(status.usedBytes) + ' used of ' +
+      formatBytes(status.quotaBytes) + ' limit (' + percent + '%)';
+    if (status.running && status.addresses.length) {
+      const lines = status.addresses.map((a) =>
+        '<div>Computer address: <code>' + esc(a.url) + '</code>' +
+        (a.tailscale ? ' <span class="tag fat">Tailscale</span>' : '') + '</div>').join('');
+      $('udiskCode').innerHTML = '<div class="codebox">Type these on the printer ' +
+        '(Manage apps → UDisk Share):' + lines +
+        '<div>Computer token: <code>' + esc(status.token) + '</code></div></div>';
+    } else if (status.running) {
+      $('udiskCode').innerHTML = '<div class="warn">Sharing is on, but no network address was found. ' +
+        'Connect this computer to Wi-Fi or Tailscale.</div>';
+    } else {
+      $('udiskCode').innerHTML = '';
+    }
+  }
+  async function udiskCall(fn) {
+    $('udiskError').innerHTML = '';
+    try {
+      renderUdisk(await fn());
+    } catch (err) {
+      $('udiskError').innerHTML = '<div class="bad">' + esc(err.message || err) + '</div>';
+      try { renderUdisk(await api.udiskStatus()); } catch { /* ignore */ }
+    }
+  }
+  $('udiskPickFolder').addEventListener('click', () => udiskCall(() => api.udiskPickFolder()));
+  $('udiskQuotaBtn').addEventListener('click', () =>
+    udiskCall(() => api.udiskSetQuota(Number($('udiskQuota').value))));
+  $('udiskEnabled').addEventListener('change', (ev) =>
+    udiskCall(() => api.udiskSetEnabled(ev.target.checked)));
+  $('udiskNewToken').addEventListener('click', () => {
+    if (confirm('Generate a new token? The printer will need the new token typed in.')) {
+      udiskCall(() => api.udiskNewToken());
+    }
+  });
+  $('udiskRefresh').addEventListener('click', () => udiskCall(() => api.udiskStatus()));
+
   (async () => {
     const meta = await api.meta();
     state.models = meta.models;
@@ -358,6 +456,7 @@
       repoSelect.appendChild(opt);
     });
     await refreshDrives();
+    await udiskCall(() => api.udiskStatus());
   })();
 </script>
 </body>
