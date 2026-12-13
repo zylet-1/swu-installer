@@ -1,0 +1,59 @@
+{
+  "author": "Muse for Oskar",
+  "build": {
+    "appId": "pl.oskar.swuinstaller",
+    "directories": {
+      "output": "../dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "lib/swu.js",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "linux": {
+      "artifactName": "SWU-Installer-${version}-${arch}.AppImage",
+      "category": "Utility",
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "AppImage"
+        }
+      ]
+    },
+    "productName": "SWU Installer",
+    "win": {
+      "artifactName": "SWU-Installer-${version}-x64.exe",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "portable"
+        }
+      ],
+      "icon": "assets/icon.png"
+    }
+  },
+  "description": "Install Rinkhals .swu app packages on Anycubic Kobra printers from a USB drive",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "name": "swu-installer",
+  "scripts": {
+    "dist": "electron-builder --linux AppImage --x64",
+    "dist:win": "electron-builder --win portable --x64",
+    "start": "electron .",
+    "test": "node ../test/test.js"
+  },
+  "version": "1.0.0"
+}

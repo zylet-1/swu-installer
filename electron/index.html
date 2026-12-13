@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>SWU Installer</title>
+<style>
+  :root {
+    --bg: #0b1220; --card: #131d33; --card2: #182642; --text: #eaf2ff;
+    --muted: #93a7c9; --accent: #2ea6ff; --accent2: #00e0b8;
+    --warn: #ffb02e; --bad: #ff5470; --ok: #2ee59d; --border: #26365c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px; background: linear-gradient(160deg, #0b1220, #101d3a 60%, #0b2a33);
+    color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+  }
+  h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: .3px; }
+  h1 .swu { color: var(--accent2); }
+  .sub { color: var(--muted); margin: 0 0 18px; font-size: 14px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: 16px; margin-bottom: 14px;
+  }
+  .card h2 { margin: 0 0 10px; font-size: 16px; }
+  .card h2 .step {
+    display: inline-block; background: var(--accent); color: #04101f; border-radius: 50%;
+    width: 22px; height: 22px; line-height: 22px; text-align: center; font-size: 13px; margin-right: 8px;
+  }
+  #drop {
+    border: 2px dashed var(--border); border-radius: 14px; padding: 22px; text-align: center;
+    color: var(--muted); transition: all .15s; cursor: pointer; background: rgba(255,255,255,.02);
+  }
+  #drop.over { border-color: var(--accent2); color: var(--text); background: rgba(0,224,184,.08); }
+  #drop .big { font-size: 17px; color: var(--text); margin-bottom: 4px; }
+  button {
+    background: var(--card2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 10px; padding: 9px 16px; font-size: 14px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary {
+    background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #04101f;
+    font-weight: 700; border: none; font-size: 17px; padding: 14px 28px; width: 100%;
+    border-radius: 14px;
+  }
+  select, input[type="password"] {
+    background: var(--card2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 10px; padding: 9px 12px; font-size: 14px; width: 100%;
+  }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row > * { flex: 1; }
+  .row > button { flex: 0 0 auto; }
+  .info { margin-top: 10px; font-size: 14px; line-height: 1.55; word-break: break-all; }
+  .info .name { font-weight: 700; font-size: 15px; }
+  .muted { color: var(--muted); }
+  .warn {
+    background: rgba(255,176,46,.12); border: 1px solid var(--warn); color: #ffd58a;
+    border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; line-height: 1.5;
+  }
+  .bad {
+    background: rgba(255,84,112,.12); border: 1px solid var(--bad); color: #ffb3c1;
+    border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; line-height: 1.5;
+  }
+  .good {
+    background: rgba(46,229,157,.12); border: 1px solid var(--ok); color: #a9f5d2;
+    border-radius: 10px; padding: 12px; margin-top: 12px; font-size: 15px; line-height: 1.6;
+  }
+  .drive {
+    display: flex; justify-content: space-between; gap: 10px; padding: 11px 13px;
+    border: 1px solid var(--border); border-radius: 12px; margin-top: 8px; cursor: pointer;
+    background: rgba(255,255,255,.02); font-size: 14px;
+  }
+  .drive:hover { border-color: var(--accent); }
+  .drive.selected { border-color: var(--accent2); background: rgba(0,224,184,.09); }
+  .tag {
+    display: inline-block; padding: 1px 8px; border-radius: 20px; font-size: 12px;
+    border: 1px solid var(--border); color: var(--muted); margin-left: 6px; white-space: nowrap;
+  }
+  .tag.fat { color: var(--ok); border-color: var(--ok); }
+  .tag.nofat { color: var(--warn); border-color: var(--warn); }
+  details { margin-top: 10px; font-size: 14px; color: var(--muted); line-height: 1.6; }
+  summary { cursor: pointer; color: var(--text); }
+  code { background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 6px; }
+  #log { font-size: 13px; color: var(--muted); white-space: pre-wrap; margin-top: 10px; line-height: 1.6; }
+  .spinner { display: none; color: var(--accent2); font-size: 14px; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1><span class="swu">.SWU</span> Installer</h1>
+  <p class="sub">Install Rinkhals app packages (.swu) on Anycubic Kobra printers from a USB drive.</p>
+
+  <div class="card">
+    <h2><span class="step">1</span>Choose a package</h2>
+    <div id="drop">
+      <div class="big">Drop a .swu file here</div>
+      <div>or click to browse</div>
+    </div>
+    <div class="info" id="fileInfo"><span class="muted">No file selected yet.</span></div>
+    <div id="fileWarn"></div>
+    <details>
+      <summary>Or download the latest package from GitHub</summary>
+      <div class="row" style="margin-top:10px">
+        <select id="repoSelect"></select>
+        <button id="downloadBtn">Download latest</button>
+      </div>
+      <div style="margin-top:10px">
+        <input type="password" id="tokenInput" placeholder="GitHub token (only needed for private repositories, kept in memory only)">
+      </div>
+      <div class="muted" style="margin-top:6px">
+        Packages come from the latest Release of github.com/zylet-1/&lt;repo&gt; for your printer model.
+        Kobra GUI is public; the other repositories are private and need a token with repo access.
+      </div>
+      <div class="spinner" id="downloadSpin">Downloading…</div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">2</span>Printer model</h2>
+    <select id="modelSelect"></select>
+    <div id="modelWarn"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">3</span>USB drive</h2>
+    <div class="row">
+      <button id="refreshDrives">Refresh drive list</button>
+      <button id="pickFolder">Choose folder manually…</button>
+    </div>
+    <div id="driveList"><p class="muted">Looking for removable drives…</p></div>
+    <div id="driveWarn"></div>
+    <details>
+      <summary>Drive is not FAT32? How to format it</summary>
+      <p>The printer only reads <b>FAT32</b> USB drives with an <b>MBR</b> partition table.
+      This app never formats anything by itself — formatting erases the whole drive, so do it manually:</p>
+      <p><b>Windows:</b> right-click the drive in Explorer → Format… → File system: FAT32 → Start.
+      (Drives larger than 32 GB need a tool like Rufus or guiformat for FAT32.)</p>
+      <p><b>Linux:</b> use GNOME Disks / KDE Partition Manager, or:
+      <code>sudo mkfs.vfat -F 32 /dev/sdX1</code> (replace sdX1 with your USB partition — double-check it first!).</p>
+      <p>Then come back here and click Refresh.</p>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">4</span>Install</h2>
+    <button class="primary" id="installBtn" disabled>Install to USB drive</button>
+    <div class="spinner" id="installSpin">Copying and verifying…</div>
+    <div id="result"></div>
+    <div id="log"></div>
+  </div>
+
+<script>
+  const api = window.swuInstaller;
+  const state = { file: null, drive: null, models: {}, platform: '' };
+  const $ = (id) => document.getElementById(id);
+
+  function formatBytes(bytes) {
+    if (bytes === null || bytes === undefined) return '?';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let v = Number(bytes), i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return (v >= 100 ? Math.round(v) : v.toFixed(1)) + ' ' + units[i];
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function log(msg) { $('log').textContent += msg + '\n'; }
+
+  function refreshInstallButton() {
+    $('installBtn').disabled = !(state.file && state.file.validZip && state.drive);
+  }
+
+  function showFile(info, extra) {
+    state.file = info;
+    let html = '<span class="name">' + esc(info.name) + '</span> · ' + formatBytes(info.size);
+    if (extra) html += ' · ' + esc(extra);
+    html += '<br><span class="muted">SHA-256: ' + esc(info.sha256.slice(0, 16)) + '…</span>';
+    if (info.model) html += '<br>Model in file name: <b>' + esc(info.model) + '</b> (' + esc(state.models[info.model] || '') + ')';
+    else html += '<br><span class="muted">No model found in the file name — make sure it matches your printer.</span>';
+    $('fileInfo').innerHTML = html;
+    $('fileWarn').innerHTML = info.validZip ? '' :
+      '<div class="bad">This file is not a valid .swu package (not a ZIP archive). Pick another file.</div>';
+    checkModelMatch();
+    refreshInstallButton();
+  }
+
+  function checkModelMatch() {
+    const selected = $('modelSelect').value;
+    if (state.file && state.file.model && state.file.model !== selected) {
+      $('modelWarn').innerHTML = '<div class="warn">⚠ Model mismatch: the file is for <b>' +
+        esc(state.file.model) + '</b> (' + esc(state.models[state.file.model] || '') +
+        ') but you selected <b>' + esc(selected) + '</b> (' + esc(state.models[selected] || '') +
+        '). Installing a package for the wrong model will not work on your printer. ' +
+        'Change the model above or pick a different file.</div>';
+    } else {
+      $('modelWarn').innerHTML = '';
+    }
+  }
+
+  async function setFileByPath(filePath) {
+    try {
+      const info = await api.describe(filePath);
+      showFile(info);
+      log('Selected file: ' + info.name);
+    } catch (err) {
+      $('fileWarn').innerHTML = '<div class="bad">' + esc(err.message || err) + '</div>';
+    }
+  }
+
+  const drop = $('drop');
+  drop.addEventListener('click', async () => {
+    const info = await api.pickFile();
+    if (info) { showFile(info); log('Selected file: ' + info.name); }
+  });
+  ['dragenter', 'dragover'].forEach((e) => drop.addEventListener(e, (ev) => {
+    ev.preventDefault(); drop.classList.add('over');
+  }));
+  ['dragleave', 'drop'].forEach((e) => drop.addEventListener(e, (ev) => {
+    ev.preventDefault(); drop.classList.remove('over');
+  }));
+  drop.addEventListener('drop', (ev) => {
+    const file = ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (file) setFileByPath(api.pathForFile(file));
+  });
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => e.preventDefault());
+
+  function renderDrives(drives) {
+    const list = $('driveList');
+    if (!drives.length) {
+      list.innerHTML = '<p class="muted">No removable drives found. Plug in a USB drive and click Refresh, ' +
+        'or choose a folder manually.</p>';
+      return;
+    }
+    list.innerHTML = '';
+    drives.forEach((drive) => {
+      const el = document.createElement('div');
+      el.className = 'drive' + (state.drive && state.drive.root === drive.root ? ' selected' : '');
+      const fat = /^(fat32|vfat|msdos)$/i.test(drive.fsType || '');
+      const fsTag = drive.fsType
+        ? '<span class="tag ' + (fat ? 'fat' : 'nofat') + '">' + esc(drive.fsType) + '</span>'
+        : '<span class="tag">unknown FS</span>';
+      el.innerHTML = '<span><b>' + esc(drive.label) + '</b> <span class="muted">' + esc(drive.root) +
+        '</span></span><span>' + formatBytes(drive.size) + fsTag + '</span>';
+      el.addEventListener('click', () => selectDrive(drive));
+      list.appendChild(el);
+    });
+  }
+
+  function selectDrive(drive) {
+    state.drive = drive;
+    document.querySelectorAll('.drive').forEach((el) => el.classList.remove('selected'));
+    renderDrives(state.drives || []);
+    const fat = /^(fat32|vfat|msdos)$/i.test(drive.fsType || '');
+    if (drive.fsType && !fat) {
+      $('driveWarn').innerHTML = '<div class="warn">⚠ This drive is formatted as <b>' + esc(drive.fsType) +
+        '</b>, not FAT32. The printer will probably not read it. Format it as FAT32 first (see instructions above), ' +
+        'or continue anyway if you know what you are doing.</div>';
+    } else if (!drive.fsType) {
+      $('driveWarn').innerHTML = '<div class="warn">Could not detect the file system of this drive. ' +
+        'Make sure it is FAT32, otherwise the printer will not read it.</div>';
+    } else {
+      $('driveWarn').innerHTML = '';
+    }
+    log('Selected drive: ' + drive.root);
+    refreshInstallButton();
+  }
+
+  async function refreshDrives() {
+    $('driveList').innerHTML = '<p class="muted">Looking for removable drives…</p>';
+    try {
+      state.drives = await api.listDrives();
+      renderDrives(state.drives);
+      if (state.drives.length === 1 && !state.drive) selectDrive(state.drives[0]);
+    } catch (err) {
+      $('driveList').innerHTML = '<div class="bad">Could not list drives: ' + esc(err.message || err) + '</div>';
+    }
+  }
+
+  $('refreshDrives').addEventListener('click', refreshDrives);
+  $('pickFolder').addEventListener('click', async () => {
+    const drive = await api.pickFolder();
+    if (drive) {
+      state.drives = [drive, ...(state.drives || []).filter((d) => d.root !== drive.root)];
+      selectDrive(drive);
+    }
+  });
+
+  $('downloadBtn').addEventListener('click', async () => {
+    const repo = $('repoSelect').value;
+    const model = $('modelSelect').value;
+    $('downloadSpin').style.display = 'block';
+    $('downloadBtn').disabled = true;
+    try {
+      const info = await api.download(repo, model, $('tokenInput').value.trim());
+      showFile(info, 'from ' + repo + ' ' + (info.releaseTag || ''));
+      log('Downloaded ' + info.name + ' from ' + repo + ' ' + (info.releaseTag || ''));
+    } catch (err) {
+      $('fileWarn').innerHTML = '<div class="bad">Download failed: ' + esc(err.message || err) + '</div>';
+    } finally {
+      $('downloadSpin').style.display = 'none';
+      $('downloadBtn').disabled = false;
+    }
+  });
+
+  $('modelSelect').addEventListener('change', checkModelMatch);
+
+  $('installBtn').addEventListener('click', async () => {
+    if (!state.file || !state.drive) return;
+    const selected = $('modelSelect').value;
+    if (state.file.model && state.file.model !== selected) {
+      const ok = confirm('Model mismatch!\n\nThe file is for ' + state.file.model +
+        ' but you selected ' + selected + '.\n\nInstall anyway?');
+      if (!ok) return;
+    }
+    $('installBtn').disabled = true;
+    $('installSpin').style.display = 'block';
+    $('result').innerHTML = '';
+    try {
+      const result = await api.install(state.file.path, state.drive.root);
+      log('Installed: ' + result.target + ' (' + formatBytes(result.size) + ', SHA-256 verified)');
+      if (result.backup) log('Previous update.swu kept as backup: ' + result.backup);
+      $('result').innerHTML =
+        '<div class="good">✅ Done! The package was copied to <code>' + esc(result.target) +
+        '</code> and verified (size + SHA-256 match).' +
+        (result.backup ? '<br>The previous update.swu was kept as a backup file.' : '') +
+        '<br><br><b>Next steps:</b>' +
+        '<br>1. Safely eject the USB drive.' +
+        '<br>2. Insert it into the powered-on printer and wait for the beep (about 10 seconds).' +
+        '<br>3. On the printer screen open <b>Manage apps</b> and enable the new app if needed.' +
+        '<br>4. Remove the USB drive.</div>';
+    } catch (err) {
+      $('result').innerHTML = '<div class="bad">Install failed: ' + esc(err.message || err) + '</div>';
+    } finally {
+      $('installSpin').style.display = 'none';
+      refreshInstallButton();
+    }
+  });
+
+  (async () => {
+    const meta = await api.meta();
+    state.models = meta.models;
+    state.platform = meta.platform;
+    const modelSelect = $('modelSelect');
+    Object.entries(meta.models).forEach(([value, label]) => {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = label + ' (' + value + ')';
+      modelSelect.appendChild(opt);
+    });
+    modelSelect.value = 'k2p-k3';
+    const repoSelect = $('repoSelect');
+    meta.repos.forEach(({ repo, label }) => {
+      const opt = document.createElement('option');
+      opt.value = repo;
+      opt.textContent = label;
+      repoSelect.appendChild(opt);
+    });
+    await refreshDrives();
+  })();
+</script>
+</body>
+</html>
