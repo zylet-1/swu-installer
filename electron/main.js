@@ -3,8 +3,10 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron')
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
+const os = require('os');
 const swu = require('./lib/swu');
 const udiskHost = require('./lib/udisk-host');
+const wifi = require('./lib/wifi');
 
 let win = null;
 
@@ -172,6 +174,36 @@ async function downloadFromGithub(repoName, model, token) {
   return { ...info, releaseTag: release.tag_name || '', repo: repoName };
 }
 
+// ---- Wi-Fi printers: discovery, favorites, install over SSH ----
+function favoritesFile() {
+  return path.join(app.getPath('userData'), 'wifi-printers.json');
+}
+
+function loadFavorites() {
+  try {
+    return wifi.sanitizeFavorites(JSON.parse(fs.readFileSync(favoritesFile(), 'utf8')));
+  } catch { return []; }
+}
+
+function saveFavorites(list) {
+  const clean = wifi.sanitizeFavorites(list);
+  fs.mkdirSync(path.dirname(favoritesFile()), { recursive: true });
+  fs.writeFileSync(favoritesFile(), JSON.stringify(clean, null, 2));
+  return clean;
+}
+
+async function scanWifiPrinters(onProgress) {
+  const hosts = new Set(wifi.subnetHosts(os.networkInterfaces()));
+  // Favorites and mDNS results are probed even outside the scanned subnet
+  // (for example a Tailscale address).
+  for (const fav of loadFavorites()) hosts.add(fav.ip);
+  const mdnsIps = await wifi.mdnsDiscover(2000).catch(() => []);
+  for (const ip of mdnsIps) hosts.add(ip);
+  const printers = await wifi.scanPrinters({ hosts: [...hosts], onProgress });
+  const favorites = new Set(loadFavorites().map((f) => f.ip));
+  return printers.map((p) => ({ ...p, favorite: favorites.has(p.ip) }));
+}
+
 function registerIpc() {
   ipcMain.handle('swu:pick-file', async () => {
     const result = await dialog.showOpenDialog(win, {
@@ -243,6 +275,40 @@ function registerIpc() {
     saveHostSettings();
     if (hostServer) { await stopHost(); await startHost(); }
     return hostStatus();
+  });
+
+  ipcMain.handle('wifi:scan', async (event) => scanWifiPrinters((progress) => {
+    event.sender.send('wifi:scan-progress', progress);
+  }));
+
+  ipcMain.handle('wifi:probe', async (_event, ip) => {
+    const printer = await wifi.probePrinter(String(ip || '').trim(), 3000);
+    if (!printer) {
+      throw new Error('No Rinkhals printer answered at this address. Check the IP, that the printer is on and in the same Wi-Fi (or Tailscale), and that Moonraker or a Rinkhals app is running.');
+    }
+    return { ...printer, favorite: loadFavorites().some((f) => f.ip === printer.ip) };
+  });
+
+  ipcMain.handle('wifi:favorites', async () => loadFavorites());
+
+  ipcMain.handle('wifi:set-favorite', async (_event, printer, favorite) => {
+    let list = loadFavorites().filter((f) => f.ip !== printer.ip);
+    if (favorite) list = [...list, printer];
+    return saveFavorites(list);
+  });
+
+  // The SSH password arrives from the UI for this install only and is never
+  // written to disk. useDefaultPassword selects the public Rinkhals default.
+  ipcMain.handle('wifi:install', async (event, file, ip, password, useDefaultPassword, modelHint) => {
+    const effectivePassword = useDefaultPassword ? wifi.DEFAULT_SSH_PASSWORD : String(password || '');
+    if (!effectivePassword) throw new Error('Type the printer SSH password, or tick the Rinkhals default password option.');
+    return wifi.installOverWifi({
+      file,
+      ip: String(ip || '').trim(),
+      password: effectivePassword,
+      modelHint: modelHint || null,
+      onProgress: (msg) => event.sender.send('wifi:install-progress', msg),
+    });
   });
 
   ipcMain.handle('swu:meta', async () => ({

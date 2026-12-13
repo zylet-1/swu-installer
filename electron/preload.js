@@ -16,4 +16,12 @@ contextBridge.exposeInMainWorld('swuInstaller', {
   udiskSetQuota: (quotaMb) => ipcRenderer.invoke('udisk:set-quota', quotaMb),
   udiskSetEnabled: (enabled) => ipcRenderer.invoke('udisk:set-enabled', enabled),
   udiskNewToken: () => ipcRenderer.invoke('udisk:new-token'),
+  wifiScan: () => ipcRenderer.invoke('wifi:scan'),
+  wifiProbe: (ip) => ipcRenderer.invoke('wifi:probe', ip),
+  wifiFavorites: () => ipcRenderer.invoke('wifi:favorites'),
+  wifiSetFavorite: (printer, favorite) => ipcRenderer.invoke('wifi:set-favorite', printer, favorite),
+  wifiInstall: (file, ip, password, useDefaultPassword, modelHint) =>
+    ipcRenderer.invoke('wifi:install', file, ip, password, useDefaultPassword, modelHint),
+  onWifiScanProgress: (cb) => ipcRenderer.on('wifi:scan-progress', (_e, progress) => cb(progress)),
+  onWifiInstallProgress: (cb) => ipcRenderer.on('wifi:install-progress', (_e, msg) => cb(msg)),
 });

@@ -1,7 +1,8 @@
 # SWU Installer
 
 Install Rinkhals app packages (`.swu`) on Anycubic Kobra printers from a USB
-drive — without remembering folder names or renaming files by hand.
+drive or over your local Wi-Fi — without remembering folder names or
+renaming files by hand, and without a USB drive at all if you use Wi-Fi.
 
 Works with every printer model Rinkhals packages are built for:
 
@@ -13,10 +14,10 @@ Works with every printer model Rinkhals packages are built for:
 
 ## Downloads
 
-- **Windows:** `SWU-Installer-1.1.0-x64.exe` (portable, no installation;
+- **Windows:** `SWU-Installer-1.2.0-x64.exe` (portable, no installation;
   SmartScreen may warn because the app is not code-signed — choose
   *More info → Run anyway*)
-- **Linux:** `SWU-Installer-1.1.0-x86_64.AppImage`
+- **Linux:** `SWU-Installer-1.2.0-x86_64.AppImage`
   (`chmod +x` it, then run it)
 
 ## How to use
@@ -38,6 +39,42 @@ Works with every printer model Rinkhals packages are built for:
    timestamped backup) and verifies the copy by size and SHA-256.
 5. Safely eject the drive, insert it into the powered-on printer, wait for
    the beep, then enable the app in **Manage apps** on the printer screen.
+
+## Install over Wi-Fi (no USB drive)
+
+Since 1.2.0, SWU Installer can install a package straight onto a printer
+in your local Wi-Fi (or Tailscale) — no USB drive, no walking to the
+printer.
+
+1. Choose a package as above (local file or download from GitHub).
+2. Scroll to **Install over Wi-Fi** and click **Scan local network**.
+   The app scans your local subnet for Moonraker (port 7125), Rinkhals
+   apps (7130–7138) and SSH (22), and also asks mDNS. Found printers
+   show their name, model and running apps. You can also type the
+   printer IP address manually and click **Check IP**.
+   Star (☆) a printer to save it as a favorite; favorites are checked
+   first on every scan.
+3. Pick the printer. If the package model does not match the printer
+   model reported by Moonraker, the app warns you.
+4. SSH login: tick **Use the default Rinkhals SSH password** (the public
+   default from the Rinkhals documentation), or untick it and type your
+   own printer SSH password. The password is used for this install only
+   and is never saved to disk.
+5. Click **Install over Wi-Fi** and confirm. The app unpacks the `.swu`
+   package on your computer, uploads the app over SSH to
+   `/useremain/home/rinkhals/apps/`, enables it, restarts it and checks
+   that the printer apps answer over the network. Progress is shown in
+   the app. Bundle packages with several apps (for example Kobra Tools)
+   install all their apps in one go.
+
+Safety: only private LAN and Tailscale addresses are accepted — the app
+refuses public internet addresses. Before anything is replaced, the
+previous version of each app is moved to
+`/useremain/home/rinkhals/apps/.swu-backups/` on the printer, and user
+data folders (`share/`, `screen_backup/`) are carried over. App settings
+(`*.config` next to the apps) are never touched. Packages without a
+Rinkhals app inside cannot be installed over Wi-Fi; use a USB drive for
+those. Only install packages you trust, on a network you trust.
 
 ## UDisk Host + UDisk Share — a slice of your computer disk on the printer
 
@@ -103,6 +140,7 @@ cd electron
 npm install
 npm test            # logic tests, no USB drive needed
 node ../test/test-udisk-host.js   # UDisk Host (computer) tests
+node ../test/test-wifi.js         # Wi-Fi discovery + .swu unpacking tests
 python3 ../test/test_udisk_proxy.py  # computer host + printer proxy tests
 npm run dist        # Linux AppImage
 npm run dist:win    # Windows portable EXE

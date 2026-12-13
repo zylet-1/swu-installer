@@ -11,8 +11,13 @@
       "index.html",
       "lib/swu.js",
       "lib/udisk-host.js",
+      "lib/wifi.js",
+      "lib/swu-passwords.js",
       "assets/icon.png",
-      "package.json"
+      "package.json",
+      "node_modules/ssh2/**/*",
+      "node_modules/asn1/**/*",
+      "node_modules/bcrypt-pbkdf/**/*"
     ],
     "linux": {
       "artifactName": "SWU-Installer-${version}-${arch}.AppImage",
@@ -40,9 +45,10 @@
         }
       ],
       "icon": "assets/icon.png"
-    }
+    },
+    "npmRebuild": false
   },
-  "description": "Install Rinkhals .swu app packages on Anycubic Kobra printers from a USB drive, and share a slice of this computer disk with the printer (UDisk Host)",
+  "description": "Install Rinkhals .swu app packages on Anycubic Kobra printers from a USB drive or over local Wi-Fi, and share a slice of this computer disk with the printer (UDisk Host)",
   "devDependencies": {
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8"
@@ -56,5 +62,8 @@
     "start": "electron .",
     "test": "node ../test/test.js"
   },
-  "version": "1.1.0"
+  "version": "1.2.0",
+  "dependencies": {
+    "ssh2": "^1.17.0"
+  }
 }

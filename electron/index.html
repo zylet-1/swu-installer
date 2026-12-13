@@ -96,7 +96,7 @@
 </head>
 <body>
   <h1><span class="swu">.SWU</span> Installer</h1>
-  <p class="sub">Install Rinkhals app packages (.swu) on Anycubic Kobra printers from a USB drive.</p>
+  <p class="sub">Install Rinkhals app packages (.swu) on Anycubic Kobra printers from a USB drive or over local Wi-Fi.</p>
 
   <div class="card">
     <h2><span class="step">1</span>Choose a package</h2>
@@ -158,6 +158,46 @@
   </div>
 
   <div class="card">
+    <h2>📶 Install over Wi-Fi (no USB drive)</h2>
+    <p class="muted" style="margin:0 0 12px; line-height:1.6">
+      Find your printer in the local Wi-Fi (or Tailscale) and install the
+      package chosen in step 1 straight onto it over SSH. The previous
+      version of each app is kept as a backup on the printer.
+    </p>
+    <div class="row">
+      <button id="wifiScanBtn">Scan local network</button>
+      <input type="text" id="wifiIp" placeholder="Printer IP, e.g. 192.168.1.50">
+      <button id="wifiProbeBtn">Check IP</button>
+    </div>
+    <div class="spinner" id="wifiScanSpin">Scanning…</div>
+    <div id="wifiList"><p class="muted">No printers found yet. Click Scan, or type the printer IP address.</p></div>
+    <div id="wifiWarn"></div>
+    <label class="switch" style="margin-top:12px">
+      <input type="checkbox" id="wifiDefaultPassword" checked>
+      <span>Use the default Rinkhals SSH password</span>
+    </label>
+    <div style="margin-top:10px">
+      <input type="password" id="wifiPassword" placeholder="Printer SSH password (kept in memory only, never saved)" disabled>
+    </div>
+    <button class="primary" id="wifiInstallBtn" disabled style="margin-top:14px">Install over Wi-Fi</button>
+    <div class="spinner" id="wifiInstallSpin">Installing over Wi-Fi…</div>
+    <div id="wifiResult"></div>
+    <div id="wifiLog" style="font-size:13px; color:var(--muted); white-space:pre-wrap; margin-top:10px; line-height:1.6"></div>
+    <details>
+      <summary>How Wi-Fi install works</summary>
+      <p>The app scans your local subnet for Moonraker (port 7125), Rinkhals
+      apps (7130–7138) and SSH (22), and also asks mDNS. Only private LAN and
+      Tailscale addresses are accepted.</p>
+      <p>Install unpacks the .swu package on this computer, uploads the app
+      over SSH to <code>/useremain/home/rinkhals/apps/</code>, enables it,
+      restarts it and checks that it answers. The old version stays on the
+      printer under <code>apps/.swu-backups/</code>.</p>
+      <p>Star (☆) a printer to save it as a favorite; favorites are checked
+      first on every scan. Passwords are never saved.</p>
+    </details>
+  </div>
+
+  <div class="card">
     <h2>💾 UDisk Host — give the printer a slice of this computer disk</h2>
     <p class="muted" style="margin:0 0 12px; line-height:1.6">
       Pick a folder on this computer and how much space the printer may use.
@@ -202,7 +242,7 @@
 
 <script>
   const api = window.swuInstaller;
-  const state = { file: null, drive: null, models: {}, platform: '' };
+  const state = { file: null, drive: null, models: {}, platform: '', wifiPrinter: null, wifiPrinters: [] };
   const $ = (id) => document.getElementById(id);
 
   function formatBytes(bytes) {
@@ -219,6 +259,7 @@
 
   function refreshInstallButton() {
     $('installBtn').disabled = !(state.file && state.file.validZip && state.drive);
+    $('wifiInstallBtn').disabled = !(state.file && state.file.validZip && state.wifiPrinter);
   }
 
   function showFile(info, extra) {
@@ -232,6 +273,7 @@
     $('fileWarn').innerHTML = info.validZip ? '' :
       '<div class="bad">This file is not a valid .swu package (not a ZIP archive). Pick another file.</div>';
     checkModelMatch();
+    if (typeof checkWifiModelMatch === 'function') checkWifiModelMatch();
     refreshInstallButton();
   }
 
@@ -389,6 +431,150 @@
   });
 
 
+  // ---- Install over Wi-Fi ----
+  function wifiLog(msg) { $('wifiLog').textContent += msg + '\n'; }
+
+  function renderWifiPrinters(printers) {
+    state.wifiPrinters = printers;
+    const list = $('wifiList');
+    if (!printers.length) {
+      list.innerHTML = '<p class="muted">No printers found. Make sure the printer is on, in the same ' +
+        'Wi-Fi as this computer, and Rinkhals is running — or type its IP address above.</p>';
+      return;
+    }
+    list.innerHTML = '';
+    printers.forEach((printer) => {
+      const el = document.createElement('div');
+      el.className = 'drive' + (state.wifiPrinter && state.wifiPrinter.ip === printer.ip ? ' selected' : '');
+      const apps = (printer.apps || []).map((a) => a.port).join(', ');
+      el.innerHTML = '<span><b>' + esc(printer.name || printer.ip) + '</b> <span class="muted">' +
+        esc(printer.ip) + '</span>' +
+        (printer.deviceType ? '<br><span class="muted">' + esc(printer.deviceType) +
+          (printer.state ? ' · ' + esc(printer.state) : '') + '</span>' : '') +
+        (apps ? '<br><span class="muted">Apps on ports: ' + esc(apps) + '</span>' : '') +
+        '</span><span><button data-fav="' + esc(printer.ip) + '" title="Save as favorite">' +
+        (printer.favorite ? '★' : '☆') + '</button></span>';
+      el.addEventListener('click', (ev) => {
+        if (ev.target.dataset && ev.target.dataset.fav) return;
+        selectWifiPrinter(printer);
+      });
+      el.querySelector('[data-fav]').addEventListener('click', async () => {
+        try {
+          await api.wifiSetFavorite(printer, !printer.favorite);
+          printer.favorite = !printer.favorite;
+          renderWifiPrinters(state.wifiPrinters);
+        } catch (err) {
+          $('wifiWarn').innerHTML = '<div class="bad">' + esc(err.message || err) + '</div>';
+        }
+      });
+      list.appendChild(el);
+    });
+  }
+
+  function selectWifiPrinter(printer) {
+    state.wifiPrinter = printer;
+    $('wifiIp').value = printer.ip;
+    renderWifiPrinters(state.wifiPrinters.length ? state.wifiPrinters : [printer]);
+    checkWifiModelMatch();
+    refreshInstallButton();
+    wifiLog('Selected printer: ' + (printer.name || printer.ip) + ' (' + printer.ip + ')');
+  }
+
+  function checkWifiModelMatch() {
+    const printer = state.wifiPrinter;
+    if (state.file && state.file.model && printer && printer.model && state.file.model !== printer.model) {
+      $('wifiWarn').innerHTML = '<div class="warn">⚠ Model mismatch: the package is for <b>' +
+        esc(state.file.model) + '</b> but this printer looks like <b>' + esc(printer.model) +
+        '</b> (' + esc(printer.deviceType || '') + '). Installing it will probably not work.</div>';
+    } else {
+      $('wifiWarn').innerHTML = '';
+    }
+  }
+
+  api.onWifiScanProgress((progress) => {
+    $('wifiScanSpin').textContent = 'Scanning… ' + progress.done + '/' + progress.total +
+      ' addresses, found ' + progress.found;
+  });
+  api.onWifiInstallProgress((msg) => wifiLog(msg));
+
+  $('wifiScanBtn').addEventListener('click', async () => {
+    $('wifiScanBtn').disabled = true;
+    $('wifiScanSpin').style.display = 'block';
+    $('wifiScanSpin').textContent = 'Scanning…';
+    $('wifiWarn').innerHTML = '';
+    try {
+      const printers = await api.wifiScan();
+      renderWifiPrinters(printers);
+      if (printers.length === 1) selectWifiPrinter(printers[0]);
+      wifiLog('Scan finished: ' + printers.length + ' printer(s) found.');
+    } catch (err) {
+      $('wifiWarn').innerHTML = '<div class="bad">Scan failed: ' + esc(err.message || err) + '</div>';
+    } finally {
+      $('wifiScanBtn').disabled = false;
+      $('wifiScanSpin').style.display = 'none';
+    }
+  });
+
+  $('wifiProbeBtn').addEventListener('click', async () => {
+    const ip = $('wifiIp').value.trim();
+    if (!ip) return;
+    $('wifiProbeBtn').disabled = true;
+    $('wifiWarn').innerHTML = '';
+    try {
+      const printer = await api.wifiProbe(ip);
+      const others = state.wifiPrinters.filter((p) => p.ip !== printer.ip);
+      renderWifiPrinters([printer, ...others]);
+      selectWifiPrinter(printer);
+    } catch (err) {
+      $('wifiWarn').innerHTML = '<div class="bad">' + esc(err.message || err) + '</div>';
+    } finally {
+      $('wifiProbeBtn').disabled = false;
+    }
+  });
+
+  $('wifiDefaultPassword').addEventListener('change', (ev) => {
+    $('wifiPassword').disabled = ev.target.checked;
+    if (!ev.target.checked) $('wifiPassword').focus();
+  });
+
+  $('wifiInstallBtn').addEventListener('click', async () => {
+    if (!state.file || !state.wifiPrinter) return;
+    const printer = state.wifiPrinter;
+    const mismatch = state.file.model && printer.model && state.file.model !== printer.model;
+    const ok = confirm('Install over Wi-Fi?\n\nPackage: ' + state.file.name +
+      '\nPrinter: ' + (printer.name || printer.ip) + ' (' + printer.ip + ')' +
+      (printer.deviceType ? '\nModel: ' + printer.deviceType : '') +
+      (mismatch ? '\n\n⚠ MODEL MISMATCH: package is for ' + state.file.model +
+        ', printer looks like ' + printer.model + '.' : '') +
+      '\n\nThe previous version of each app is backed up on the printer.');
+    if (!ok) return;
+    $('wifiInstallBtn').disabled = true;
+    $('wifiInstallSpin').style.display = 'block';
+    $('wifiResult').innerHTML = '';
+    try {
+      const result = await api.wifiInstall(
+        state.file.path, printer.ip,
+        $('wifiPassword').value, $('wifiDefaultPassword').checked,
+        state.file.model || printer.model || $('modelSelect').value,
+      );
+      const names = result.installed.map((a) =>
+        a.displayName + (a.version ? ' ' + a.version : '')).join(', ');
+      const ports = result.printer && result.printer.apps
+        ? result.printer.apps.map((a) => a.port).join(', ') : '';
+      $('wifiResult').innerHTML = '<div class="good">✅ Installed over Wi-Fi: <b>' + esc(names) +
+        '</b> on ' + esc(printer.name || printer.ip) + ' (' + esc(printer.ip) + ').' +
+        (ports ? '<br>Printer apps answering on ports: ' + esc(ports) + '.' : '') +
+        '<br>The previous version is backed up on the printer under ' +
+        '<code>/useremain/home/rinkhals/apps/.swu-backups/</code>.</div>';
+      wifiLog('Wi-Fi install finished: ' + names);
+    } catch (err) {
+      $('wifiResult').innerHTML = '<div class="bad">Wi-Fi install failed: ' + esc(err.message || err) + '</div>';
+    } finally {
+      $('wifiInstallSpin').style.display = 'none';
+      refreshInstallButton();
+    }
+  });
+
   // ---- UDisk Host ----
   function renderUdisk(status) {
     $('udiskFolder').textContent = status.folder;
@@ -456,6 +642,12 @@
       repoSelect.appendChild(opt);
     });
     await refreshDrives();
+    try {
+      const favorites = await api.wifiFavorites();
+      if (favorites.length) {
+        renderWifiPrinters(favorites.map((f) => ({ ...f, apps: [], favorite: true })));
+      }
+    } catch { /* favorites are optional */ }
     await udiskCall(() => api.udiskStatus());
   })();
 </script>
